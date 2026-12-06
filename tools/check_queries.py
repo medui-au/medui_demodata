@@ -1,4 +1,4 @@
-"""Run every MedUI BP query (app/sql/*.sql) against the demo SQL Server, read-only, with each parameter set to NULL.
+"""Run every MedUI BP query (app/sql/*.sql) against the demo SQL Server, read-only, with each parameter sent as None (typed by the driver, as MedUI's are; a named :param becomes NULL).
 
 Catches missing tables, views and columns (which a compile-only check misses, because of deferred name resolution).
     MEDUI_SQL_DIR=/path/to/medui_os/app/sql tools/runpy.sh check_queries.py [--as-reader]
@@ -15,6 +15,7 @@ TOKEN = re.compile(r"('(?:[^']|'')*')|(--[^\n]*)|(/\*.*?\*/)|(\?)|(:[A-Za-z_]\w*
 def bind_nulls(sql):
     def sub(m):
         if m.group(1) or m.group(2) or m.group(3): return m.group(0)
+        if m.group(4): return '?'      # a real parameter, sent as None: the driver types it as MedUI's are
         return 'NULL'
     return TOKEN.sub(sub, sql)
 
@@ -25,7 +26,9 @@ for p in sorted(pathlib.Path('/sql').glob('*.sql')):
         skipped.append(p.name); continue
     cur = cn.cursor()
     try:
-        cur.execute(bind_nulls(sql))
+        q = bind_nulls(sql)
+        n = sum(1 for m in TOKEN.finditer(sql) if m.group(4))
+        cur.execute(q, *([None] * n)) if n else cur.execute(q)
         while True:
             if cur.description: cur.fetchall()
             if not cur.nextset(): break
